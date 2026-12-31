@@ -2,6 +2,7 @@
 
 const test = require('tape')
 const h = require('hyper-xml')
+const { parseSync } = require('xml-reader')
 const rewind = require('@turf/rewind')
 
 const parse = require('.')
@@ -62,6 +63,50 @@ const point5 = (coords) => {
 }
 
 const scaleByTen = (...vals) => vals.map(val => val * 10)
+
+test('Point > pos, coordinates or coord', (t) => {
+  const expected = { type: 'Point', coordinates: [-12.5, 0] }
+  for (const position of [
+    '<gml:pos> -12.5\n  0 </gml:pos>',
+    '<gml:coordinates>-12.5,0</gml:coordinates>',
+    '<gml:coordinates decimal="," cs=";" ts="|">-12,5;0</gml:coordinates>',
+    '<gml:coord><gml:X>-12.5</gml:X><gml:Y>0</gml:Y></gml:coord>'
+  ]) {
+    const point = parseSync('<gml:Point>' + position + '</gml:Point>')
+    t.deepEqual(parse(point), expected)
+  }
+  t.end()
+})
+
+test('Point dimensions and coordinate transforms', (t) => {
+  const expected = { type: 'Point', coordinates: [10, 20, 30] }
+  const opts = { transformCoords: scaleByTen }
+  const pos = h('gml:pos', { srsDimension: '3' }, '1 2 3')
+  t.deepEqual(parse(h('gml:Point', { srsDimension: '2' }, [pos]), opts), expected)
+  const coord = h('gml:coord', [h('gml:X', '1'), h('gml:Y', '2'), h('gml:Z', '3')])
+  t.deepEqual(parse(h('gml:Point', { srsDimension: '3' }, [coord]), opts), expected)
+  const point = h('gml:Point', [h('gml:coordinates', '1,2,3')])
+  t.deepEqual(parse(point, { stride: 3, transformCoords: scaleByTen }), expected)
+  t.end()
+})
+
+test('Point requires exactly one complete position', (t) => {
+  for (const children of [
+    [],
+    [h('gml:pos', '1 2'), h('gml:pos', '3 4')],
+    [h('gml:pos', '1 2 3 4')],
+    [h('gml:pos', '1 1e999')],
+    [h('gml:coord', [h('gml:X', '1')])],
+    [h('gml:coord', [h('gml:X', '1'), h('gml:Z', '2')])],
+    [h('gml:coordinates', '1,2 3,4')],
+    [h('gml:coordinates', { ts: '|' }, '1,2|3,4')],
+    [h('gml:coordinates', '1,')],
+    [h('gml:coordinates', '1,2x')]
+  ]) {
+    t.throws(() => parse(h('gml:Point', children)), /gml:/)
+  }
+  t.end()
+})
 
 // see http://erouault.blogspot.de/2014/04/gml-madness.html
 

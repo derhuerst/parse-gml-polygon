@@ -67,24 +67,58 @@ const parsePosList = (_, opts, ctx = {}) => {
   return parseCoords(coords, opts, childCtx)
 }
 
-const parsePos = (_, opts, ctx = {}) => {
+const coordinatePattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+
+const parsePosition = (el, values, opts, ctx) => {
+  const stride = ctx.srsDimension || opts.stride || 2
+  if (values.length < 2 || values.length !== stride) {
+    throw new Error(el.name + ' must have one position with stride ' + stride)
+  }
+
+  const coords = values.map(value => {
+    const n = Number(value)
+    if (!value || !coordinatePattern.test(value.trim()) || !Number.isFinite(n)) {
+      throw new Error('invalid coordinate in ' + el.name)
+    }
+    return n
+  })
+  const transformCoords = opts.transformCoords || noTransform
+  return transformCoords(...coords)
+}
+
+const parsePos = (_, opts = {}, ctx = {}) => {
   const childCtx = createChildContext(_, opts, ctx)
 
   const coords = textOf(_)
   if (!coords) throw new Error('invalid gml:pos element')
 
-  const points = parseCoords(coords, opts, childCtx)
-  if (points.length !== 1) throw new Error('gml:pos must have 1 point')
-  return points[0]
+  return parsePosition(_, coords.trim().split(/\s+/), opts, childCtx)
 }
 
 const parsePoint = (_, opts, ctx = {}) => {
   const childCtx = createChildContext(_, opts, ctx)
+  const positions = (_.children || []).filter(c =>
+    c.name === 'gml:pos' || c.name === 'gml:coord' || c.name === 'gml:coordinates'
+  )
+  if (positions.length !== 1) throw new Error('gml:Point must have one position')
 
-  // TODO AV: Parse other gml:Point options
-  const pos = findIn(_, 'gml:pos')
-  if (!pos) throw new Error('invalid gml:Point element, expected a gml:pos subelement')
-  return parsePos(pos, opts, childCtx)
+  const el = positions[0]
+  if (el.name === 'gml:pos') return parsePos(el, opts, childCtx)
+
+  if (el.name === 'gml:coord') {
+    const axes = (el.children || []).filter(c => c.name)
+    const names = ['gml:X', 'gml:Y', 'gml:Z']
+    if (axes.some((c, i) => c.name !== names[i])) throw new Error('invalid gml:coord element')
+    return parsePosition(el, axes.map(textOf), opts, childCtx)
+  }
+
+  const { decimal = '.', cs = ',', ts = ' ' } = el.attributes || {}
+  const tuple = (textOf(el) || '').trim()
+  if (!decimal || !cs || !ts || tuple.includes(ts)) {
+    throw new Error('expected one tuple in gml:coordinates')
+  }
+  const values = tuple.split(cs).map(value => value.replace(decimal, '.'))
+  return parsePosition(el, values, opts, childCtx)
 }
 
 const parseLinearRingOrLineString = (_, opts, ctx = {}) => { // or a LineStringSegment
@@ -253,6 +287,10 @@ const parseMultiSurface = (_, opts, ctx = {}) => {
 }
 
 const parse = (_, opts = { transformCoords: noTransform, stride: 2 }, ctx = {}) => {
+  if (_.name === 'gml:Point') {
+    return { type: 'Point', coordinates: parsePoint(_, opts, ctx) }
+  }
+
   const childCtx = createChildContext(_, opts, ctx)
 
   if (_.name === 'gml:Polygon' || _.name === 'gml:Rectangle') {
