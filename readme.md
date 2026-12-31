@@ -94,11 +94,22 @@ Second argument is a map of options:
 Please note that this value can be overridden by the `srsDimension` attribute.  
 Default value of `stride` is `2`.
 
+### Points
+
+You can also pass a `gml:Point` to get a GeoJSON `Point`.
+
+```js
+const point = h('gml:Point', [h('gml:pos', '12.5 48')])
+parse(point) // { type: 'Point', coordinates: [12.5, 48] }
+```
+
+Each point must contain one `gml:pos`, `gml:coord` (X and Y, optionally Z) or `gml:coordinates` tuple. The latter supports `decimal`, `cs` and `ts` for the decimal mark, coordinate separator and tuple separator. Set `stride` or `srsDimension` to `3` for 3D points. `transformCoords` works the same way as for polygons.
+
 
 ## Unsupported encodings
 
 - `<gml:pointProperty xlink:href="#some-point-id"/>`
-- `gml:coordinates`, which is deprecated
+- `gml:coordinates` outside `gml:Point`
 - see `todo`s in [the tests](test.js)
 
 
